@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>全地球 札幌住所化システム</title>
+
+    <meta name="description" content="全地球 札幌住所化システムは札幌市の住所形式（北n西mなど）を延長して全地球で札幌市の住所形式を提供します。">
+
+    <!-- SNS表示（OGP） -->
+    <meta property="og:title" content="全地球 札幌住所化システム">
+    <meta property="og:description" content="札幌市の住所形式を地球全土で提供します。">
+    <meta property="og:url"
+        content="https://TsuruNoTsurugi.github.io/sapporo_grid_extender/">
+    <meta property="og:image"
+        content="https://TsuruNoTsurugi.github.io/sapporo_grid_extender/ogp.jpg">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="TsuruNoTsurugiのホームページ">
+
+    <!-- Xカード -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="全地球 札幌住所化システム">
+    <meta name="twitter:description" content="札幌市の住所形式を地球全土で提供します。">
+    <meta name="twitter:image"
+        content="https://TsuruNoTsurugi.github.io/sapporo_grid_extender/ogp.jpg">
+
+    <!-- Leaflet & Turf.js -->
+    <link rel="stylesheet"
+        href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+    <script
+        src="https://cdn.jsdelivr.net/npm/@turf/turf@6/turf.min.js"></script>
+    <style>
+        :root {
+            --page-gap: 10px;
+            --panel-bg: #fff;
+            --panel-border: rgba(0, 0, 0, 0.12);
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: monospace;
+            background: #eee;
+        }
+
+        h1 {
+            margin: 0;
+            padding: 10px;
+            font-size: 1.2rem;
+            background: #333;
+            color: #fff;
+            text-align: center;
+        }
+
+        #search-bar {
+            background: #fff;
+            padding: 10px;
+            display: flex;
+            gap: var(--page-gap);
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+            position: relative;
+            z-index: 1000;
+            flex-wrap: wrap;
+        }
+
+        #description-toggle,
+        #description-close,
+        #search-btn,
+        #home-btn {
+            cursor: pointer;
+        }
+
+        #description-panel {
+            display: none;
+            background: var(--panel-bg);
+            border-top: 1px solid var(--panel-border);
+            border-bottom: 1px solid var(--panel-border);
+            padding: 14px 16px;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.08);
+        }
+
+        #description-panel.is-open {
+            display: block;
+        }
+
+        #description-panel-inner {
+            max-width: 960px;
+            margin: 0 auto;
+            display: flex;
+            gap: 12px;
+            align-items: flex-start;
+            justify-content: space-between;
+            flex-wrap: wrap;
+        }
+
+        #description-content {
+            flex: 1 1 520px;
+            min-width: 0;
+            line-height: 1.7;
+        }
+
+        #description-content h2 {
+            margin: 0 0 8px;
+            font-size: 1rem;
+        }
+
+        #description-content p {
+            margin: 0;
+        }
+
+        #description-close {
+            border: 1px solid #333;
+            background: #f5f5f5;
+            color: #111;
+            border-radius: 9999px;
+            padding: 6px 12px;
+            font-family: inherit;
+        }
+
+        #map-wrap {
+            position: relative;
+        }
+
+        #map-ui {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            display: flex;
+            gap: 8px;
+            z-index: 1100;
+        }
+
+        #map-ui button {
+            border: 1px solid rgba(0, 0, 0, 0.4);
+            background: rgba(255, 255, 255, 0.92);
+            color: #111;
+            padding: 6px 10px;
+            border-radius: 9999px;
+            font-family: inherit;
+            font-size: 0.9rem;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        #map {
+            height: calc(100vh - 125px);
+            width: 100%;
+        }
+
+        #page-footer {
+            text-align: center;
+            color: #555;
+            padding: 10px 12px 14px;
+            font-size: 0.8rem;
+        }
+
+        .popup-content {
+            font-size: 1.1em;
+        }
+    </style>
+</head>
+
+<body>
+    <h1 href="./index.html">全地球 札幌住所化システム</h1>
+
+    <div id="search-bar">
+        <select id="ns-select">
+            <option value="北">北</option>
+            <option value="南">南</option>
+            <option value="大通">大通</option>
+        </select>
+        <span id="jo-wrapper">
+            <input type="number" id="jo-input" min="1" value="1" style="width: 50px;"> 条
+        </span>
+
+        <select id="ew-select">
+            <option value="西">西</option>
+            <option value="東">東</option>
+        </select>
+        <input type="number" id="chome-input" min="1" value="1" style="width: 50px;"> 丁目
+
+        <button id="search-btn">表示</button>
+    </div>
+
+    <div id="description-panel" aria-hidden="true">
+        <div id="description-panel-inner">
+            <div id="description-content">
+                <h2>説明</h2>
+                <p>札幌市の碁盤の目を延長して全地球で札幌の住所を表示することができるシステムです。地図上をタップすると札幌市を延長した「北/南n条西/東m丁目」が表示されます。</p>
+                <p>大通りと創成川の交点を原点として，1ブロックを65.5間（約120 m）の正方形として計算しています。</p>
+                <p>環状通の幅や北18条以北の1条の幅などを考慮していない（正方形の敷き詰めのため）ため，札幌市内でも誤差が大きくなっています。「道路幅を考慮せず，ずっと同じ大きさの碁盤の目とした札幌市」の延長と考えてください（というより，ネタアプリなので）。
+                </p>
+                <br>
+                <p>Sapporo, the center of the world.</p>
+                <details>
+                    <summary>ライセンス</summary>
+                    <h3>地図データ</h3>
+                    <p>本アプリケーションの地図表示には OpenStreetMap を使用しています。</p>
+                    <p>Map data © OpenStreetMap contributors</p>
+                    <p>OpenStreetMapのデータは Open Data Commons Open Database License (ODbL) のもとで提供されています。</p>
+
+                    <h3>Leaflet.js</h3>
+                    <p>地図の描画とインタラクティブな操作に利用しています。</p>
+                    <a href="https://leafletjs.com/" target="_blank"
+                        rel="noopener noreferrer">https://leafletjs.com/</a>
+
+                    <h3>Turf.js</h3>
+                    <p>球面上の大円距離や方位角など、地理空間データの高精度な計算に利用しています。</p>
+                    <a href="https://turfjs.org/" target="_blank"
+                        rel="noopener noreferrer">https://turfjs.org/</a>
+                </details>
+            </div>
+            <button id="description-close" type="button">閉じる</button>
+        </div>
+    </div>
+
+    <div id="map-wrap">
+        <div id="map-ui">
+            <button id="description-toggle" type="button" aria-controls="description-panel"
+                aria-expanded="false">説明</button>
+            <button id="home-btn" type="button">ホーム</button>
+        </div>
+        <div id="map"></div>
+    </div>
+
+    <footer id="page-footer">
+        <small>札幌市住所化システム | © 2026 TsuruNoTsurugi</small>
+    </footer>
+
+    <script>
+        // 1. 定数の定義
+        const ORIGIN_LAT = 43.061861;
+        const ORIGIN_LNG = 141.356905;
+        const originPoint = turf.point([ORIGIN_LNG, ORIGIN_LAT]); // Turf.js は [経度, 緯度] の順
+
+        // 札幌の計算にあたる定数群
+        const KEN_IN_METERS = 1.8181818;
+        const BLOCK_IN_KEN = 65.5; // 60間 ＋ 道路幅(11/2間)
+        const BLOCK_SIZE_M = BLOCK_IN_KEN * KEN_IN_METERS; // 約119.09m
+
+        const SAPPORO_TILT_DEG = -9.66666666666666667; // 約9度西傾き
+
+        const ODORI_WIDTH_HALF = 65.5 * 2 * KEN_IN_METERS / 2; // 大通公園の幅（仮置き）の半分(m)
+        const SOSEIGAWA_WIDTH_HALF = 83 / 2; // 創成川の幅（仮置き）の半分(m)
+
+        // 2. マップ初期化
+        const map = L.map('map').setView([ORIGIN_LAT, ORIGIN_LNG], 14);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> contributors',
+            maxZoom: 19
+        }).addTo(map);
+
+        // 原点のマーカーを一応置いておく
+        L.marker([ORIGIN_LAT, ORIGIN_LNG]).addTo(map)
+            .bindPopup("<b>札幌原点</b><br>大通・創成川交点").openPopup();
+
+        let currentMarker = null;
+
+        // 3. 地点計算・マーカー表示・URL共有・SNSシェアの共通関数
+        function placeMarkerAndPopup(targetLat, targetLng, providedJoStr = null, providedChomeStr = null) {
+            const targetPoint = turf.point([targetLng, targetLat]);
+
+            // Turf.jsで大円距離(km)と方位角(度)を計算
+            const distanceKm = turf.distance(originPoint, targetPoint);
+            const distanceM = distanceKm * 1000;
+            const bearing = turf.bearing(originPoint, targetPoint); // -180 ~ 180
+
+            // 方位角から札幌の傾きを引く
+            const adjustedBearing = bearing - SAPPORO_TILT_DEG;
+
+            // ベクトル分解（北が0度・右回り正の場合、Y(北)はcos、X(東)はsin）
+            const rad = adjustedBearing * Math.PI / 180;
+            const y = distanceM * Math.cos(rad); // 南北距離 (北が正)
+            const x = distanceM * Math.sin(rad); // 東西距離 (東が正)
+
+            // 条・丁目の判定
+            let joStr = "";
+            let chomeStr = "";
+
+            // 条 (Y軸 - 南北)
+            if (Math.abs(y) <= ODORI_WIDTH_HALF) {
+                joStr = "大通";
+            } else if (y > ODORI_WIDTH_HALF) {
+                // 北
+                const dist = y - ODORI_WIDTH_HALF;
+                const jo = Math.floor(dist / BLOCK_SIZE_M) + 1;
+                joStr = `北${jo}条`;
+            } else {
+                // 南
+                const dist = Math.abs(y) - ODORI_WIDTH_HALF;
+                const jo = Math.floor(dist / BLOCK_SIZE_M) + 1;
+                joStr = `南${jo}条`;
+            }
+
+            // 丁目 (X軸 - 東西)
+            if (Math.abs(x) <= SOSEIGAWA_WIDTH_HALF) {
+                chomeStr = "東1丁目/西1丁目エリア"; // 中心線上
+            } else if (x > SOSEIGAWA_WIDTH_HALF) {
+                // 東
+                const dist = x - SOSEIGAWA_WIDTH_HALF;
+                const chome = Math.floor(dist / BLOCK_SIZE_M) + 1; // 0丁目がないため1から
+                chomeStr = `東${chome}丁目`;
+            } else {
+                // 西
+                const dist = Math.abs(x) - SOSEIGAWA_WIDTH_HALF;
+                const chome = Math.floor(dist / BLOCK_SIZE_M) + 1;
+                chomeStr = `西${chome}丁目`;
+            }
+
+            // 検索から渡された文字列があればそちらを優先
+            const finalJoStr = providedJoStr || joStr;
+            const finalChomeStr = providedChomeStr || chomeStr;
+            const resultText = `札幌市 ${finalJoStr} ${finalChomeStr}${providedJoStr ? '周辺' : ''}`;
+
+            // URLの更新 (クエリパラメータ)
+            const newUrl = new URL(window.location.href);
+            newUrl.searchParams.set('lat', targetLat.toFixed(6));
+            newUrl.searchParams.set('lng', targetLng.toFixed(6));
+            window.history.replaceState(null, '', newUrl);
+
+            // X (Twitter) でシェアする用URLの生成（初期表示用・住所取得前）
+            const shareText = `全地球札幌住所化システムで「${resultText}」を表示しました！\n大通公園からの距離: ${distanceKm.toFixed(3)}km`;
+            const shareUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(newUrl.href)}`;
+
+            if (currentMarker) {
+                map.removeLayer(currentMarker);
+            }
+
+            // 先にマーカーとポップアップを表示し、レスポンスを改善する
+            currentMarker = L.marker([targetLat, targetLng]).addTo(map);
+            currentMarker.bindPopup(`
+                <div class="popup-content">
+                    <b>${resultText}</b><br><br>
+                    <small>
+                    本当の住所: <span id="real-address">取得中...</span><br>
+                    大通公園からの距離: ${distanceKm.toFixed(3)}km<br>
+                    真方位角: ${bearing.toFixed(2)}°
+                    </small>
+                    <div style="margin-top: 12px; text-align: center;">
+                        <a id="share-link-btn" href="${shareUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-flex; align-items: center; justify-content: center; background: #0f1419; color: #fff; text-decoration: none; padding: 6px 12px; border-radius: 9999px; font-size: 0.9em; font-family: sans-serif; font-weight: bold;">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style="margin-right: 6px;"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 22.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"></path></svg>
+                            Post
+                        </a>
+                    </div>
+                </div>
+            `).openPopup();
+
+            // 非同期で本当の住所を取得 (OpenStreetMap Nominatim API)
+            fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${targetLat}&lon=${targetLng}&zoom=14&accept-language=ja`)
+                .then(res => {
+                    if (!res.ok) throw new Error("住所取得エラー");
+                    return res.json();
+                })
+                .then(data => {
+                    let realAddress = "不明な地点";
+                    if (data && data.address) {
+                        const ad = data.address;
+                        // 細かい番地を省き、国・都道府県・市町村・区・町名程度に絞り込む
+                        const parts = [
+                            ad.country,
+                            ad.state || ad.province,
+                            ad.county,
+                            ad.city || ad.town || ad.village,
+                            ad.suburb || ad.district || ad.quarter
+                        ];
+                        // 重複を削除し繋げる
+                        realAddress = Array.from(new Set(parts)).filter(Boolean).join(' ');
+                        if (!realAddress) realAddress = data.display_name || "不明";
+                    }
+                    const el = document.getElementById('real-address');
+                    if (el) el.innerText = realAddress;
+
+                    // アドレス取得後にシェア用テキスト・URLを更新
+                    const updatedShareText = `全地球札幌住所化システムで「${resultText}」を表示しました！\n（本当の住所: ${realAddress} ）\n大通公園からの距離: ${distanceKm.toFixed(3)}km`;
+                    const shareBtn = document.getElementById('share-link-btn');
+                    if (shareBtn) shareBtn.href = `https://twitter.com/intent/tweet?text=${encodeURIComponent(updatedShareText)}&url=${encodeURIComponent(newUrl.href)}`;
+                })
+                .catch(err => {
+                    const el = document.getElementById('real-address');
+                    if (el) el.innerText = "通信エラー";
+                });
+        }
+
+        // クリックイベントの登録
+        map.on('click', function (e) {
+            placeMarkerAndPopup(e.latlng.lat, e.latlng.lng);
+        });
+
+        // 4. 検索バーのUI制御と逆算ロジック
+        const nsSelect = document.getElementById('ns-select');
+        const joWrapper = document.getElementById('jo-wrapper');
+        const joInput = document.getElementById('jo-input');
+        const ewSelect = document.getElementById('ew-select');
+        const chomeInput = document.getElementById('chome-input');
+        const searchBtn = document.getElementById('search-btn');
+        const descriptionToggle = document.getElementById('description-toggle');
+        const descriptionPanel = document.getElementById('description-panel');
+        const descriptionClose = document.getElementById('description-close');
+        const homeBtn = document.getElementById('home-btn');
+
+        function openDescriptionPanel() {
+            descriptionPanel.classList.add('is-open');
+            descriptionPanel.setAttribute('aria-hidden', 'false');
+            descriptionToggle.setAttribute('aria-expanded', 'true');
+        }
+
+        function closeDescriptionPanel() {
+            descriptionPanel.classList.remove('is-open');
+            descriptionPanel.setAttribute('aria-hidden', 'true');
+            descriptionToggle.setAttribute('aria-expanded', 'false');
+        }
+
+        descriptionToggle.addEventListener('click', () => {
+            if (descriptionPanel.classList.contains('is-open')) {
+                closeDescriptionPanel();
+            } else {
+                openDescriptionPanel();
+            }
+        });
+
+        descriptionClose.addEventListener('click', closeDescriptionPanel);
+
+        homeBtn.addEventListener('click', () => {
+            map.setView([ORIGIN_LAT, ORIGIN_LNG], 14);
+            placeMarkerAndPopup(ORIGIN_LAT, ORIGIN_LNG);
+        });
+
+        nsSelect.addEventListener('change', (e) => {
+            if (e.target.value === '大通') {
+                joWrapper.style.display = 'none';
+            } else {
+                joWrapper.style.display = 'inline';
+            }
+        });
+
+        searchBtn.addEventListener('click', () => {
+            const ns = nsSelect.value;
+            const ew = ewSelect.value;
+            const jo = parseInt(joInput.value, 10);
+            const chome = parseInt(chomeInput.value, 10);
+
+            if (isNaN(chome) || chome < 1 || (ns !== '大通' && (isNaN(jo) || jo < 1))) {
+                alert("正しい条・丁目を入力してください。");
+                return;
+            }
+
+            // 南北距離 (Y) の計算
+            let y = 0;
+            if (ns === '北') {
+                y = ODORI_WIDTH_HALF + (jo - 1) * BLOCK_SIZE_M + BLOCK_SIZE_M / 2;
+            } else if (ns === '南') {
+                y = -(ODORI_WIDTH_HALF + (jo - 1) * BLOCK_SIZE_M + BLOCK_SIZE_M / 2);
+            } else {
+                // 大通
+                y = 0;
+            }
+
+            // 東西距離 (X) の計算
+            let x = 0;
+            if (ew === '東') {
+                x = SOSEIGAWA_WIDTH_HALF + (chome - 1) * BLOCK_SIZE_M + BLOCK_SIZE_M / 2;
+            } else {
+                // 西
+                x = -(SOSEIGAWA_WIDTH_HALF + (chome - 1) * BLOCK_SIZE_M + BLOCK_SIZE_M / 2);
+            }
+
+            // X, Y から距離と角度を逆算
+            const distanceM = Math.sqrt(x * x + y * y);
+            const distanceKm = distanceM / 1000;
+            const rad = Math.atan2(x, y); // 北(y)を基準とした角度
+            const adjustedBearing = rad * 180 / Math.PI;
+
+            // 札幌の傾きを足して真方位角に戻す
+            const bearing = adjustedBearing + SAPPORO_TILT_DEG;
+
+            // Turf.js を使って目的地の緯度経度を計算
+            const destination = turf.destination(originPoint, distanceKm, bearing);
+            const targetLng = destination.geometry.coordinates[0];
+            const targetLat = destination.geometry.coordinates[1];
+
+            // マップの移動とマーカー表示
+            map.setView([targetLat, targetLng], 15);
+
+            const joStr = ns === '大通' ? '大通' : `${ns}${jo}条`;
+            const chomeStr = `${ew}${chome}丁目`;
+
+            placeMarkerAndPopup(targetLat, targetLng, joStr, chomeStr);
+        });
+
+        // 5. URLパラメータからの初期位置読み込み
+        window.addEventListener('DOMContentLoaded', () => {
+            const urlParams = new URLSearchParams(window.location.search);
+            if (urlParams.has('lat') && urlParams.has('lng')) {
+                const lat = parseFloat(urlParams.get('lat'));
+                const lng = parseFloat(urlParams.get('lng'));
+                if (!isNaN(lat) && !isNaN(lng)) {
+                    map.setView([lat, lng], 15);
+                    setTimeout(() => placeMarkerAndPopup(lat, lng), 300);
+                }
+            }
+        });
+    </script>
+</body>
+
+</html>
